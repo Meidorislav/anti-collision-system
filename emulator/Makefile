@@ -20,7 +20,7 @@ run: build/demo.elf
 suite: build/suite.elf
 	$(PYTHON) run.py "$(QEMU)" $<
 
-test: run suite
+test: run suite integration
 
 build/demo.elf build/suite.elf: semihost.c
 build/demo.elf: $(FW)/src/demo.c
@@ -29,5 +29,13 @@ build/demo.elf build/suite.elf build/board.elf: $(SOURCES) $(HEADERS) $(LD_SCRIP
 	@mkdir -p build
 	$(CROSS_COMPILE)gcc $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -Wl,-Map,$(@:.elf=.map) $(LIBS) -o $@
 	$(CROSS_COMPILE)size $@
+
+PORT ?= 8765
+.PHONY: panel integration
+panel: build/board.elf
+	$(PYTHON) panel.py --qemu "$(QEMU)" --port $(PORT)
+
+integration: build/board.elf
+	QEMU="$(QEMU)" $(PYTHON) -m unittest -v test_bench
 
 build/board.elf: $(FW)/src/board.c $(FW)/src/serial.c $(FW)/src/serial.h
