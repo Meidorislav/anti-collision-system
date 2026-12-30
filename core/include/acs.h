@@ -174,11 +174,18 @@ struct AcsGeometry {
     double clearance, extension_speed, lateral_sway, max_age;
     double extra_time; // residual motion after vertical braking
     double rollback;   // additional vertical travel in either direction
+    // Verified upper bound on |vertical acceleration| throughout the forecast,
+    // including deceleration (m/s²). Zero keeps the full stopping envelope.
+    double max_vertical_acceleration;
 };
 struct AcsPose {
     double time;
     bool healthy;
     struct AcsRange extension, angle[2]; // measurement intervals, metres and radians
+    // Independent guarantee that BOTH links and extension are held after
+    // output_delay + extra_time and remain held throughout the vertical stop.
+    // Never infer this from a stationary reading or an operator command.
+    bool held_on_block;
 };
 enum AcsPart { ACS_DRIVE, ACS_LINK_1, ACS_LINK_2, ACS_ELEVATOR };
 struct AcsGap {
@@ -220,6 +227,7 @@ struct AcsAssessment {
     unsigned hazards;                // bit mask, simultaneous hazards preserved
     bool blocked;                    // includes earlier requests
     double time, pose_time, horizon; // assessment, pose sample, prediction span (s)
+    double pose_horizon;             // maximum time for link and extension travel (s)
     // Use the following calculations only when status == ACS_OK.
     struct AcsHeight height;
     struct AcsMotion motion;

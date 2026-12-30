@@ -51,6 +51,10 @@ enum AcsStatus acs_init(struct AcsCore *s, const struct AcsConfig *c, struct Acs
         return ACS_BAD_CONFIG;
     if (!acs_geometry_valid(&c->geometry) || c->geometry.max_age < c->motion.time_error)
         return ACS_BAD_GEOMETRY;
+    // The absolute limit must allow at least the guaranteed braking rates.
+    const double limit = c->geometry.max_vertical_acceleration;
+    if (limit > 0 && (limit < c->up.deceleration || limit < c->down.deceleration))
+        return ACS_BAD_CONFIG;
     enum AcsStatus status =
         acs_encoder_bind(&s->encoder, c->encoder, ref, c->height.reference_count);
     if (status != ACS_OK) return status;
@@ -118,6 +122,66 @@ static enum AcsStatus observe(struct AcsCore *s, const struct AcsSample *sample,
     return ACS_OK;
 }
 
+// Intersect the complete braking envelope with a signed displacement bound.
+// The lower parabola is concave, the upper one convex: both outer extrema
+// over [t0,t1] are at endpoints. Include the reserves even before braking.
+static enum AcsStatus window_heights(const struct AcsConfig *c, const struct AcsAssessment *a,
+                                     double t0, double t1, struct AcsRange *h) {
+    const double accel = c->geometry.max_vertical_acceleration;
+    const double v = a->motion.speed, e = a->motion.error;
+    const double z = a->height.metres, pad = a->height.error + c->geometry.rollback;
+    const double r0 = e * t0 + .5 * accel * t0 * t0;
+    const double r1 = e * t1 + .5 * accel * t1 * t1;
+    const double d0 = v * t0, d1 = v * t1;
+    const double scale = fabs(z) + fabs(d1) + r1 + pad + larger(c->up.reserve, c->down.reserve);
+    const double guard = acs_guard(scale);
+    // This sum bounds the magnitude of both endpoints, before clipping.
+    if (!isfinite(scale + guard)) return ACS_OVERFLOW;
+    const double low = z - larger(r0 - d0, r1 - d1) - pad - c->down.reserve - guard;
+    const double high = z + larger(r0 + d0, r1 + d1) + pad + c->up.reserve + guard;
+    h->lo = larger(h->lo, low);
+    if (high < h->hi) h->hi = high;
+    // acs_clearance validates the intersected interval before inspecting it.
+    return ACS_OK;
+}
+
+static enum AcsStatus sweep(const struct AcsConfig *c, const struct AcsPose *p,
+                            struct AcsRange heights, struct AcsAssessment *a) {
+    const struct AcsGeometry *g = &c->geometry;
+    const double skew = fabs(p->time - a->motion.time) + 2 * c->motion.time_error;
+    const double end = larger(a->down.time, a->up.time) + g->extra_time;
+    a->horizon = end + skew;
+    if (!isfinite(heights.lo) || !isfinite(heights.hi) || !isfinite(a->horizon))
+        return ACS_OVERFLOW;
+
+    // Even with a separate interlock allow a full cycle, output latency,
+    // sample age, clock skew and settling. Never shorten the vertical path.
+    a->pose_horizon = a->horizon;
+    if (p->held_on_block)
+        a->pose_horizon = a->motion.age + c->cycle_delay + c->output_delay + g->extra_time + skew;
+
+    const int windows = g->max_vertical_acceleration > 0 ? 4 : 1;
+    double t0 = 0;
+    for (int i = 1; i <= windows; ++i) {
+        const double t1 = end * ((double)i / windows);
+        struct AcsRange h = heights;
+        if (windows > 1) {
+            enum AcsStatus status = window_heights(c, a, t0, t1, &h);
+            if (status != ACS_OK) return status;
+        }
+        // All poses reachable by the end of the window, including those
+        // reached earlier and held while the hoist continues moving.
+        const double span = t1 + skew;
+        struct AcsGap gap;
+        enum AcsStatus status =
+            acs_clearance(g, p, h, span < a->pose_horizon ? span : a->pose_horizon, &gap);
+        if (status != ACS_OK) return status;
+        if (i == 1 || gap.metres < a->gap.metres) a->gap = gap;
+        t0 = t1;
+    }
+    return ACS_OK;
+}
+
 static enum AcsStatus assess(struct AcsCore *s, const struct AcsPose *p, struct AcsAssessment *a) {
     const struct AcsConfig *c = s->config;
     const struct AcsGeometry *g = &c->geometry;
@@ -148,14 +212,8 @@ static enum AcsStatus assess(struct AcsCore *s, const struct AcsPose *p, struct 
         a->hazards |= ACS_BAD_AREA;
     }
 
-    // Enclose the path starting at the height sample. Include the possible
-    // skew of the independent pose sample and residual motion after braking.
-    a->horizon = larger(a->down.time, a->up.time) + g->extra_time + fabs(p->time - m.time) +
-                 2 * c->motion.time_error;
     const struct AcsRange heights = {h - error - down, h + error + up};
-    if (!isfinite(heights.lo) || !isfinite(heights.hi) || !isfinite(a->horizon))
-        return ACS_OVERFLOW;
-    status = acs_clearance(g, p, heights, a->horizon, &a->gap);
+    status = sweep(c, p, heights, a);
     if (status != ACS_OK) return status;
     if (a->gap.metres <= g->clearance) a->hazards |= ACS_NEAR_PLATFORM;
     return ACS_OK;

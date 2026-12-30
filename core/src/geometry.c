@@ -23,7 +23,8 @@ bool acs_geometry_valid(const struct AcsGeometry *g) {
         !vector_ok(g->elevator_half) || g->elevator_half.x <= 0 || g->elevator_half.y <= 0 ||
         g->elevator_half.z <= 0 || !non_negative(g->clearance) ||
         !non_negative(g->extension_speed) || !non_negative(g->lateral_sway) ||
-        !non_negative(g->extra_time) || !non_negative(g->rollback) || !non_negative(g->max_age))
+        !non_negative(g->extra_time) || !non_negative(g->rollback) || !non_negative(g->max_age) ||
+        !non_negative(g->max_vertical_acceleration))
         return false;
     for (size_t i = 0; i < g->platform_count; ++i)
         if (!box_ok(g->platform[i])) return false;

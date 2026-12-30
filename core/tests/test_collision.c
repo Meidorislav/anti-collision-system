@@ -339,6 +339,88 @@ static void test_hazards(void) {
     assert(acs_reset(&s, &p, 1.25, true) == ACS_RESET_DENIED);
 }
 
+static void test_independent_stop(void) {
+    struct AcsCore s;
+    struct AcsConfig c = rig;
+    const struct AcsBox wall = {{1.1, -.5, 10}, {2, .5, 16}};
+    c.geometry.platform = &wall;
+    c.geometry.extension_speed = .4;
+    c.geometry.extra_time = .125;
+    struct AcsPose p = pose(.25);
+    struct AcsSample reading = sample(250, .25, false);
+    assert(acs_init(&s, &c, ref) == ACS_OK);
+    p.held_on_block = true;
+    struct AcsAssessment a = acs_step(&s, &reading, &p, .25);
+    assert(a.horizon == 1.125 && a.pose_horizon == .625);
+    assert(a.hazards == 0 && fabs(a.gap.metres - .35) < 1e-12);
+    // Removing the guarantee, even with identical measurements, restores
+    // unrestricted extension over the whole stop.
+    p.held_on_block = false;
+    a = acs_step(&s, NULL, &p, .25);
+    assert(a.pose_horizon == a.horizon && a.hazards == ACS_NEAR_PLATFORM);
+    p.held_on_block = true;
+    a = acs_step(&s, NULL, &p, .5);
+    assert(a.pose_horizon == .875 && a.hazards == ACS_NEAR_PLATFORM);
+    assert(acs_init(&s, &c, ref) == ACS_OK);
+    p.time = 0;
+    a = acs_step(&s, &reading, &p, .25);
+    assert(a.pose_horizon == .875 && a.hazards == ACS_NEAR_PLATFORM);
+    // The pose interlock must never truncate the late vertical sweep.
+    const struct AcsBox ceiling = {{-.1, -.1, 13.5}, {.1, .1, 14}};
+    c.geometry.platform = &ceiling;
+    c.geometry.max_vertical_acceleration = 2;
+    assert(acs_init(&s, &c, ref) == ACS_OK);
+    p.time = .25;
+    a = acs_step(&s, &reading, &p, .25);
+    assert(a.hazards == ACS_NEAR_PLATFORM && a.gap.part == ACS_DRIVE);
+    p.healthy = false;
+    assert(acs_step(&s, NULL, &p, .25).status == ACS_SENSOR_FAULT);
+}
+
+static void test_time_windows(void) {
+    struct AcsCore s;
+    struct AcsConfig c = rig;
+    c.up.deceleration = 1;
+    c.geometry.extension_speed = .3;
+    for (int sign = -1; sign <= 1; sign += 2) {
+        // The beam is close in Z only at the start, and in X only late.
+        const double z = 12 - sign * .25;
+        const struct AcsBox beam = {{1.1, -.5, z - .01}, {2, .5, z + .01}};
+        c.geometry.platform = &beam;
+        c.geometry.max_vertical_acceleration = 0;
+        assert(acs_init(&s, &c, ref) == ACS_OK);
+        assert(direct_step(&s, sign * 250, .25, false).hazards == ACS_NEAR_PLATFORM);
+        c.geometry.max_vertical_acceleration = 1;
+        assert(acs_init(&s, &c, ref) == ACS_OK);
+        struct AcsAssessment a = direct_step(&s, sign * 250, .25, false);
+        assert(a.decision == ACS_NO_THREAT && a.gap.metres > .25);
+        // Place a small obstacle on a feasible path, including between
+        // window endpoints. Travel at 1 m/s for .5 s then brake at 1 m/s².
+        for (int i = 0; i <= 30; ++i) {
+            double t = i / 20., brake = fmax(0, t - .5);
+            double x = .5 + .3 * t, h = 12 + sign * (.25 + t - .5 * brake * brake);
+            const struct AcsBox target = {{x, -.1, h}, {x + .01, .1, h + .01}};
+            c.geometry.platform = &target;
+            assert(acs_init(&s, &c, ref) == ACS_OK);
+            a = direct_step(&s, sign * 250, .25, false);
+            assert(a.hazards & ACS_NEAR_PLATFORM);
+            assert(a.gap.metres == 0);
+        }
+    }
+    c = rig;
+    c.geometry.max_vertical_acceleration = NAN;
+    assert(acs_init(&s, &c, ref) == ACS_BAD_GEOMETRY);
+    c.geometry.max_vertical_acceleration = 1;
+    assert(acs_init(&s, &c, ref) == ACS_BAD_CONFIG);
+    c.down.deceleration = 3;
+    c.geometry.max_vertical_acceleration = 2;
+    assert(acs_init(&s, &c, ref) == ACS_BAD_CONFIG);
+    c.geometry.max_vertical_acceleration = DBL_MAX;
+    c.geometry.extra_time = 5;
+    assert(acs_init(&s, &c, ref) == ACS_OK);
+    assert(direct_step(&s, 250, .25, false).status == ACS_OVERFLOW);
+}
+
 static void test_faults(void) {
     struct AcsCore s;
     struct AcsConfig c = rig;
@@ -425,6 +507,8 @@ void test_collision(void) {
     test_link_sweep();
     test_cycle();
     test_hazards();
+    test_independent_stop();
+    test_time_windows();
     test_faults();
 }
 
