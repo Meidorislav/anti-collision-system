@@ -1,0 +1,7 @@
+* text=auto
+*.FCStd binary
+*.step -diff -merge -text
+*.drawio text eol=lf
+*.kicad_* text eol=lf
+*.pdf binary
+*.png binary

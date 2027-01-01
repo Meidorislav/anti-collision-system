@@ -1,37 +1,25 @@
-# Drilling Rig Anti-Collision System
+# Стенд контроля положения по энкодеру
 
-[Русский](#русский) · [English](#english) · [MIT](LICENSE)
+Лабораторный макет на STM32 NUCLEO-F446RE. Ручной диск имитирует вращение барабана. Оператор задаёт точки 0–4, а при пересечении отметки контроллер должен подать запрос торможения через сухие контакты реле.
 
-## Русский
+![Пульт и ручной диск энкодера](docs/images/bench.png)
 
-Прототип автоматизированной системы предотвращения столкновений (АСПС) на буровой установке. Ядро на C11 рассчитывает путь остановки и минимальный зазор между балконом верхового рабочего и движущимися частями — верхним приводом, штропами и элеватором. При угрозе столкновения или нехватке данных система блокирует движение в модели.
+В репозитории собраны схемы, двухслойная плата интерфейсов Rev A и модель стенда. Прошивка в эту версию не входит. На стенде проверяют переключение контактов XT2 и имитируют отклик через XT3. Подключение к лебёдке и силовым цепям не предусмотрено.
 
-Прошивка работает на виртуальном STM32F405 в QEMU. Проект предназначен только для моделирования и стендовых испытаний.
+## Схемы и документация
 
-[Техническое задание](docs/TS.md) · [Расчётное ядро](core/README.md) · [Сценарии стенда](emulator/README.md)
+| Задача | Файлы |
+|---|---|
+| Разобраться в устройстве | [Общая схема](docs/images/overview.png) · [Распиновка Nucleo](docs/images/pinout.png) · [Экраны OLED](docs/images/oled.png) |
+| Проверить соединения | [Схема KiCad](exports/Stand.pdf) · [Таблица жгутов и разъёмов](hardware/kicad/README.md) |
+| Изучить плату | [Вид сверху](docs/images/pcb.png) · [Слои](exports/Stand-layers.pdf) · [Плата в STEP](exports/Stand.step) |
+| Подобрать детали | [Перечень компонентов](exports/BOM.csv) · [Сверка посадочных мест](docs/Footprint-audit.md) · [Шаблон 1:1](exports/Stand-fit.pdf) |
+| Посмотреть компоновку | [Стенд без крышки](docs/images/bench-open.png) · [Весь стенд в STEP](exports/Bench.step) |
 
-## English
+## Исходники
 
-A prototype anti-collision system for drilling rigs. Its C11 core predicts stopping distance and minimum clearance between the derrickman’s platform and the moving top drive, elevator links and elevator. It blocks motion in the simulation when it detects a collision risk or cannot assess it reliably.
+- **[KiCad 10](hardware/kicad/Stand.kicad_pro)** — открыть проект вместе с локальной библиотекой и вложенными листами. Схему и разводку менять здесь.
+- **[FreeCAD](hardware/freecad/Bench.FCStd)** — сборка пульта, обеих плат, основания и диска с энкодером. Для доступа к внутренним деталям выбрать группу «01 Крышка и панель управления» и нажать пробел.
+- **draw.io** — [устройство и интерфейс](docs/diagrams/overview.drawio) и [эскиз принципиальной схемы](docs/diagrams/schematic.drawio) с [версией для печати](docs/diagrams/schematic.pdf). Для монтажа использовать проект KiCad.
 
-The firmware runs on a virtual STM32F405 in QEMU. This prototype is for simulation and bench testing only.
-
-[Specification](docs/TS.md) · [Core](core/README.md) · [Simulator scenarios](emulator/README.md) (in Russian)
-
-## Быстрый старт / Quick start
-
-**Зависимости / Requirements** — Make, Python 3.10+, QEMU (`qemu-system-arm`), Arm GNU Toolchain (`arm-none-eabi-gcc` + Newlib).
-
-```sh
-make -C emulator panel
-```
-
-Откройте [пульт](http://127.0.0.1:8765) и нажмите **Сбросить** → **Подъём**.
-
-Open the [control panel](http://127.0.0.1:8765) and select **Сбросить** (Reset) → **Подъём** (Hoist).
-
-## Лицензия / License
-
-[MIT](LICENSE). Лицензия не распространяется на [сторонние PDF](docs/analogs/pdf/).
-
-The MIT license excludes [third-party PDFs](docs/analogs/pdf/).
+Перед изготовлением нужно сверить клеммники и выводные компоненты с образцами, выбрать механизм кнопок и уточнить крепление диска. Размеры энкодера в модели взяты по примеру Autonics E40S6.
