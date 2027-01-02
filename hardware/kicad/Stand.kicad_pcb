@@ -9664,7 +9664,7 @@
 			)
 		)
 	)
-	(gr_text "BENCH   A"
+	(gr_text "BENCH"
 		(at 172 127 0)
 		(layer "F.SilkS")
 		(uuid "127d836c-b941-4a04-815e-73f25470e7cb")
